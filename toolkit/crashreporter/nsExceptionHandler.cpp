@@ -48,6 +48,7 @@
 #  include <filesystem>
 #  include <string.h>
 #  include "mozilla/DebugOnly.h"
+#  include "mozilla/FileUtilsWin.h"
 #  include "mozilla/WindowsDllBlocklist.h"
 #  include "nsDirectoryServiceUtils.h"
 #  include "nsWindowsDllInterceptor.h"
@@ -165,7 +166,7 @@ typedef std::wstring xpstring;
 #  define CRASH_REPORTER_FILENAME u"crashreporter.exe"_ns
 #  define XP_PATH_SEPARATOR L"\\"
 #  define XP_PATH_SEPARATOR_CHAR L'\\'
-#  define XP_PATH_MAX (MAX_PATH + 1)
+#  define XP_PATH_MAX (MAX_PATH * 4)
 // "<reporter path>" "<minidump path>"
 #  define CMDLINE_SIZE ((XP_PATH_MAX * 2) + 6)
 #  define XP_TTOA(time, buffer) _i64toa((time), (buffer), 10)
@@ -375,8 +376,11 @@ static inline void my_u64tostring(uint64_t aValue, char* aBuffer,
 #endif
 
 static void CreateFileFromPath(const xpstring& path, nsIFile** file) {
-  (void)NS_NewPathStringLocalFile(
-      DependentPathString(path.c_str(), path.size()), file);
+  AutoPathString filePath(path.c_str(), path.size());
+#ifdef XP_WIN
+  StripWin32FileApiPrefix(filePath);
+#endif
+  (void)NS_NewPathStringLocalFile(filePath, file);
 }
 
 nsresult GetNativePathFromFile(nsIFile* aFile, PathString& aPathString) {
@@ -2128,6 +2132,27 @@ bool GetMinidumpPath(nsAString& aPath) {
   return !aPath.IsEmpty();
 }
 
+#ifdef XP_WIN
+// Returns a path for a directory in which files can be created at crash time,
+// even if their paths exceed MAX_PATH, or Nothing if those paths wouldn't fit
+// in the buffers used at crash time.
+static Maybe<nsString> GetCrashTimeDirectory(const nsAString& aPath) {
+  // Longer than the name of any file which is created, with a separator.
+  constexpr uint32_t kMaxFileNameLength = 64;
+  nsString path(aPath);
+  path.Append(XP_PATH_SEPARATOR_CHAR);
+  for (uint32_t i = 1; i < kMaxFileNameLength; i++) {
+    path.Append(u'a');
+  }
+  path = PathForWin32FileApi(path);
+  if (path.Length() >= XP_PATH_MAX) {
+    return Nothing();
+  }
+  path.Truncate(path.Length() - kMaxFileNameLength);
+  return Some(path);
+}
+#endif
+
 nsresult SetMinidumpPath(const nsAString& aPath) {
   if (!gExceptionHandler) {
     return NS_ERROR_NOT_INITIALIZED;
@@ -2142,7 +2167,11 @@ nsresult SetMinidumpPath(const nsAString& aPath) {
 
   // Set the path for the in-process exception handler
 #ifdef XP_WIN
-  gExceptionHandler->set_dump_path(std::wstring(path.getW()));
+  Maybe<nsString> crashTimePath = GetCrashTimeDirectory(path);
+  if (!crashTimePath) {
+    return NS_ERROR_FILE_NAME_TOO_LONG;
+  }
+  gExceptionHandler->set_dump_path(std::wstring(crashTimePath->getW()));
 #elif defined(XP_LINUX)
   gExceptionHandler->set_minidump_descriptor(MinidumpDescriptor(path.get()));
 #else
@@ -2832,10 +2861,17 @@ static void SetCrashEventsDir(nsIFile* aDir) {
     return;  // There's no clean failure from this
   }
 
-  eventsDirectory = *path;
 #ifdef XP_WIN
+  Maybe<nsString> crashTimePath =
+      GetCrashTimeDirectory(nsDependentString(path->c_str()));
+  if (!crashTimePath) {
+    NS_WARNING("The crash events directory path is too long.");
+    return;
+  }
+  eventsDirectory = crashTimePath->getW();
   SetEnvironmentVariableW(eventsDirectoryEnv, path->c_str());
 #else
+  eventsDirectory = *path;
   setenv(eventsDirectoryEnv, path->c_str(), /* overwrite */ 1);
 #endif
 }
@@ -2916,6 +2952,9 @@ bool GetCrashEventsDir(nsAString& aPath) {
     return false;
   }
   aPath = CONVERT_XP_CHAR_TO_UTF16(eventsDirectory.c_str());
+#ifdef XP_WIN
+  StripWin32FileApiPrefix(aPath);
+#endif
   return true;
 }
 
@@ -2926,6 +2965,9 @@ void SetMemoryReportFile(nsIFile* aFile) {
 
   PathString path;
   if (NS_SUCCEEDED(GetNativePathFromFile(aFile, path))) {
+#ifdef XP_WIN
+    path = PathForWin32FileApi(path);
+#endif
     memoryReportPath = xpstring(path.get());
   }
 }

@@ -41,6 +41,11 @@ run-if = [
 ]
 reason = "Test covering Windows-specific crash type"
 
+["test_crash_long_path.js"]
+run-if = [
+  "os == 'win'",
+]
+
 ["test_crash_modules.js"]
 run-if = [
   "os == 'win'",
