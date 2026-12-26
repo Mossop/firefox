@@ -253,10 +253,15 @@ export class SearchSettings {
   }
 
   /**
-   * Test-only function to reset the settings.
+   * Test-only function to reset the settings, including the file on disk, so
+   * that the next `get` doesn't read the old settings back.
+   *
+   * @returns {Promise<void>}
    */
-  _testResetSettings() {
-    this.#resetSettings(false);
+  async _testResetSettings() {
+    await this._ensurePendingWritesCompleted();
+    await IOUtils.remove(this.#settingsFilePath);
+    await this.#resetSettings(false);
   }
 
   /**
