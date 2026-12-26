@@ -195,7 +195,7 @@ void OffscreenCanvasDisplayHelper::UpdateContext(
     mContextManagerId.reset();
   }
 
-  MaybeQueueInvalidateElement();
+  MaybeQueueInvalidateElement(InvalidateType::Element);
 }
 
 already_AddRefed<OffscreenCanvas>
@@ -299,9 +299,13 @@ bool OffscreenCanvasDisplayHelper::CommitFrameToCompositor(
     return false;
   }
 
+  const bool needsInvalidateObservers =
+      std::exchange(mNeedsInvalidateObservers, false);
   if (aData) {
     mData = aData.ref();
-    MaybeQueueInvalidateElement();
+    MaybeQueueInvalidateElement(InvalidateType::Element);
+  } else if (needsInvalidateObservers) {
+    MaybeQueueInvalidateElement(InvalidateType::Observers);
   }
 
   if (!mImageContainer) {
@@ -442,9 +446,11 @@ bool OffscreenCanvasDisplayHelper::CommitFrameToCompositor(
   return true;
 }
 
-void OffscreenCanvasDisplayHelper::MaybeQueueInvalidateElement() {
-  if (!mPendingInvalidate) {
-    mPendingInvalidate = true;
+void OffscreenCanvasDisplayHelper::MaybeQueueInvalidateElement(
+    InvalidateType aType) {
+  const InvalidateType pending = mPendingInvalidate;
+  mPendingInvalidate = std::max(pending, aType);
+  if (pending == InvalidateType::None) {
     NS_DispatchToMainThread(NS_NewRunnableFunction(
         "OffscreenCanvasDisplayHelper::InvalidateElement",
         [self = RefPtr{this}] { self->InvalidateElement(); }));
@@ -456,19 +462,25 @@ void OffscreenCanvasDisplayHelper::InvalidateElement() {
 
   RefPtr<HTMLCanvasElement> canvasElement;
   CSSIntSize size;
+  InvalidateType type;
 
   {
     MutexAutoLock lock(mMutex);
-    MOZ_ASSERT(mPendingInvalidate);
-    mPendingInvalidate = false;
+    MOZ_ASSERT(mPendingInvalidate != InvalidateType::None);
+    type = std::exchange(mPendingInvalidate, InvalidateType::None);
     canvasElement = mCanvasElement;
     size = CSSIntSize(mData.mSize.width, mData.mSize.height);
   }
 
-  if (canvasElement) {
+  if (!canvasElement) {
+    return;
+  }
+
+  SVGObserverUtils::InvalidateDirectRenderingObservers(canvasElement);
+
+  if (type == InvalidateType::Element) {
     const bool hasSizeChanged = size != mPlaceholderSize;
     mPlaceholderSize = size;
-    SVGObserverUtils::InvalidateDirectRenderingObservers(canvasElement);
     canvasElement->InvalidateCanvasPlaceholder(hasSizeChanged);
     canvasElement->InvalidateCanvasContent(nullptr);
   }
@@ -634,6 +646,8 @@ OffscreenCanvasDisplayHelper::GetSurfaceSnapshot() {
       return nullptr;
     }
 #endif
+
+    mNeedsInvalidateObservers = !!mCanvasElement;
 
     data = mData;
     canvasElement = mCanvasElement;
