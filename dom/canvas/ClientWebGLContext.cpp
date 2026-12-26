@@ -29,6 +29,7 @@
 #include "mozilla/dom/CanvasRenderingContextHelper.h"
 #include "mozilla/dom/Document.h"
 #include "mozilla/dom/GeneratePlaceholderCanvasData.h"
+#include "mozilla/dom/ImageBitmap.h"
 #include "mozilla/dom/ToJSValue.h"
 #include "mozilla/dom/TypedArray.h"
 #include "mozilla/dom/WebGLContextEvent.h"
@@ -4652,8 +4653,19 @@ void ClientWebGLContext::TexImage(uint8_t funcDims, GLenum imageTarget,
     }
 
     if (src.mImageBitmap) {
-      return webgl::FromImageBitmap(imageTarget, size, *(src.mImageBitmap),
-                                    src.mOut_error);
+      if (src.mImageBitmap->IsClosed()) {
+        EnqueueError(LOCAL_GL_INVALID_VALUE,
+                     "`source` ImageBitmap has been closed.");
+        return {};
+      }
+
+      auto ret = webgl::FromImageBitmap(imageTarget, size, *(src.mImageBitmap),
+                                        src.mOut_error);
+      if (!ret && !src.mOut_error->Failed()) {
+        EnqueueError(LOCAL_GL_OUT_OF_MEMORY,
+                     "Failed to get the ImageBitmap pixels.");
+      }
+      return ret;
     }
 
     if (src.mImageData) {

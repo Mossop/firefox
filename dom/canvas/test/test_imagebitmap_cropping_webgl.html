@@ -271,6 +271,14 @@ async function testFailedTransfer() {
   ctx.transferFromImageBitmap(await createImageBitmap(gCanvas));
   const contents = ctx.canvas.toDataURL();
 
+  const gl = document.createElement("canvas").getContext("webgl");
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+  const upload = () =>
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+
+  upload();
+  is(gl.getError(), gl.OUT_OF_MEMORY, "Uploading an oversized crop should fail.");
+
   try {
     ctx.transferFromImageBitmap(bitmap);
     ok(false, "Transferring an oversized crop should throw.");
@@ -282,6 +290,9 @@ async function testFailedTransfer() {
   ok(ctx.canvas.toDataURL() == contents, "An oversized crop should not change the canvas.");
 
   bitmap.close();
+  upload();
+  is(gl.getError(), gl.INVALID_VALUE, "Uploading a closed bitmap should fail.");
+
   try {
     ctx.transferFromImageBitmap(bitmap);
     ok(false, "Transferring a closed bitmap should throw.");
