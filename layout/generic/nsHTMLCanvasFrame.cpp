@@ -426,7 +426,7 @@ void nsHTMLCanvasFrame::Reflow(nsPresContext* aPresContext,
   ReflowInput childReflowInput(aPresContext, aReflowInput, childFrame,
                                availSize);
   ReflowChild(childFrame, aPresContext, childDesiredSize, childReflowInput, 0,
-              0, ReflowChildFlags::Default, childStatus, nullptr);
+              0, ReflowChildFlags::Default, childStatus);
   FinishReflowChild(childFrame, aPresContext, childDesiredSize,
                     &childReflowInput, 0, 0, ReflowChildFlags::Default);
 
