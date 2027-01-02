@@ -511,7 +511,7 @@ impl NonTSPseudoClass {
             Self::InRange => ElementState::INRANGE,
             Self::Indeterminate => ElementState::INDETERMINATE,
             Self::Invalid => ElementState::INVALID,
-            Self::Link => ElementState::UNVISITED,
+            Self::Link => ElementState::VISITED_OR_UNVISITED,
             Self::Modal => ElementState::MODAL,
             Self::MozInert => ElementState::INERT,
             Self::MozMeterOptimum => ElementState::OPTIMUM,
@@ -530,7 +530,7 @@ impl NonTSPseudoClass {
             Self::UserInvalid => ElementState::USER_INVALID,
             Self::UserValid => ElementState::USER_VALID,
             Self::Valid => ElementState::VALID,
-            Self::Visited => ElementState::VISITED,
+            Self::Visited => ElementState::VISITED_OR_UNVISITED,
             Self::CustomState(_) | Self::Lang(_) | Self::ServoNonZeroBorder => {
                 ElementState::empty()
             },
