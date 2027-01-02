@@ -118,6 +118,12 @@ class SourceSurfaceCanvasRecording final : public gfx::SourceSurface {
   }
 
   ~SourceSurfaceCanvasRecording() {
+#ifdef DEBUG
+    {
+      MutexAutoLock lock(mDataSurfaceLock);
+      AssertNoRetainedAlias(lock);
+    }
+#endif
     ReferencePtr surfaceAlias = this;
     ReferencePtr exportID = mExportID;
     if (NS_IsMainThread()) {
@@ -161,12 +167,20 @@ class SourceSurfaceCanvasRecording final : public gfx::SourceSurface {
     return do_AddRef(mDataSourceSurface);
   }
 
+  already_AddRefed<gfx::DataSourceSurface> GetOwnedDataSurface() final {
+    MutexAutoLock lock(mDataSurfaceLock);
+    EnsureDataSurfaceOnMainThread(lock);
+    InvalidateDataSurface(lock);
+    return do_AddRef(mDataSourceSurface);
+  }
+
   void AttachSurface() { mDetached = false; }
   void DetachSurface(bool aInvalidate = false) {
     mDetached = true;
 
     if (aInvalidate) {
       MutexAutoLock lock(mDataSurfaceLock);
+      AssertNoRetainedAlias(lock);
       InvalidateDataSurface(lock);
     }
   }
@@ -213,6 +227,14 @@ class SourceSurfaceCanvasRecording final : public gfx::SourceSurface {
   }
 
  private:
+  // While mDataSourceSurface can still be replaced by a copy, only this
+  // wrapper may hold a reference to it.
+  void AssertNoRetainedAlias(const MutexAutoLock& aProofOfLock)
+      MOZ_REQUIRES(mDataSurfaceLock) {
+    MOZ_ASSERT(!mMayInvalidate || !mDataSourceSurface ||
+               mDataSourceSurface->hasOneRef());
+  }
+
   void InvalidateDataSurface(const MutexAutoLock& aProofOfLock)
       MOZ_REQUIRES(mDataSurfaceLock) {
     // The data is about to be invalidated and must be copied before it is
